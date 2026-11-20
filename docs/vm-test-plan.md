@@ -1025,6 +1025,12 @@ infra/vm.sh study extra-rate 4096m 2000
   larger footprint per request in flight, as in (a); at 2 GB jemalloc's queue
   is larger, as at k = 2.5. CPU per request falls with load for both
   (descriptive).
+- *The two VMs were deleted on 2026-11-20* after their results were copied.
+  Their table branches (`extras/mem-2048m-r1500` at `f13e50a`,
+  `extras/mem-4096m-r2000` at `8571b2b`, never pushed), study logs, provisioning
+  and reference logs, pooled references and extras state are kept on the laptop
+  in `vm-results/vm-archives/archive-<vm>.tgz` (the tables as a verified git
+  bundle).
 - *What this replaces:* (c)'s 2 GB run at k = 2.5 used shorter holds; it is
   kept and reported as a supplementary result, superseded for the higher-load
   question by the 2 GB run here. (d)'s 4 GB at k = 3.0 was never run.
