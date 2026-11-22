@@ -678,6 +678,9 @@ effect of where Buffers live; the rest is outside GC. Stated with its caveats:
 one replicate with both conditions instrumented, CPU from the main study's
 completed runs rather than the same seed, and the observer perturbs the runs.
 No further GC replicates.
+*Added 2026-11-22:* present it as indicative. Over 40 % of the summed pause is
+incremental-marking entries, not verified to be pure pauses; without them the
+share is about 30 %.
 
 ## Phase 10: the panel's extra results (about 27 h of machine time at n = 15)
 
@@ -888,7 +891,8 @@ writes, 0.87x; finished 11:41 UTC, exit 0).** Copied to
   rest sat at 1.23-1.25), excluded by the fixed rule: jemalloc r03-r06 and r14,
   SAMM r02-r05 and r13. They fall in two stretches, 04:47-07:13 and
   10:24-11:07 UTC, between the probes (replicates 1 and 11, and the end, all
-  passed): a slow host, as k6 start-up shows it. 10 runs per condition
+  passed). The cause was not recorded (first written as a slow host; that is
+  an inference, corrected 2026-11-22). 10 runs per condition
   contribute.
 - *Tests* (α = 0.0167), all rejected: peak memory 1,366.1 ± 37.7 against
   1,096.9 ± 149.0 MiB (−19.7 %, Mann-Whitney p = 0.002, **in SAMM's favour**:
@@ -921,7 +925,8 @@ retraining; nothing was measured (set aside on the VM as
 
 **(e) Higher load in the bigger containers: the main study's requests, more of
 them** (decided by the user 2026-11-18, with the panel's request for a higher
-load, before any of these runs). The k scheme (rate up, holds down by the same
+load, before any of these runs; *post hoc* all the same: the main study, 2 GB
+and k = 2.5 results were known, and S-1 says the main study's load). The k scheme (rate up, holds down by the same
 factor) keeps live memory constant; it exists for 1 GiB, where memory runs out
 before CPU. In 2 GB and 4 GB that constraint is gone, so the extras keep k =
 2.0's holds (300 ms process hold, the rest x2) and raise only the peak rate.
@@ -959,6 +964,8 @@ infra/vm.sh study extra-rate 4096m 2000
   (capacities about 807 and 1,136 req/s at 2 GB), so 2,000 req/s is far above
   both. Runs may reach k6's 1,400-user cap; beyond it k6 drops requests, and
   memory and latency are then partly set by the cap. Reported as such.
+  *(What happened was different: the 1,400 cap was never reached. See the
+  corrections of 2026-11-22 below.)*
 - *Run on two more VMs, in parallel with the two-weeks extra* (user,
   2026-11-19): `samm-rate2g` (2 GB) and `samm-rate4g` (4 GB), t2d-standard-4 in
   asia-southeast1-b, provisioned with `infra/provision.sh` from GitHub at
@@ -984,7 +991,8 @@ infra/vm.sh study extra-rate 4096m 2000
 - **Both stopped at the profile check (2026-11-19 02:32 UTC, exit 1), before
   any table or run:** the profiling run dropped 1.62 % of its requests at
   750 req/s (2 GB) and 7.84 % at 1,000 req/s (4 GB), over the 1 % limit. The
-  profiler cannot keep up above about the 500 req/s it was built for. The VMs
+  cause was recorded here as the profiler not keeping up; **that was wrong**
+  (corrected 2026-11-22, below: k6 was short of users). The VMs
   were left on their `extras/mem-<limit>-r<rate>` branches with the
   uncommitted pipeline outputs. How to profile instead is the user's decision.
 - **Decided by the user 2026-11-19 (before any table or run):** profile at the
@@ -1017,11 +1025,12 @@ infra/vm.sh study extra-rate 4096m 2000
   | k6 users at most, mean (range) | jemalloc 980 (971-989), SAMM 739 (536-941) | jemalloc 989 (985-996), SAMM 912 (822-975) |
 
   Every test rejected at α = 0.0167. Neither container came near its limit
-  (peaks 1.4-1.7 GiB). As stated in advance, the load generator bounds these
-  runs: k6 never held more than about 1,000 users at once (jemalloc topped out
-  at 971-996 in every run; MAX_VUS is 1,400), so beyond that it dropped
-  arrivals, and memory and latency at these rates are partly set by that
-  bound. At 4 GB both allocators sit near it, so memory there reflects SAMM's
+  (peaks 1.4-1.7 GiB). The load generator bounds these
+  runs, though not as stated in advance: k6 held at most about 1,000 users
+  (jemalloc topped out at 971-996 in every run), never its MAX_VUS of 1,400,
+  because it creates users beyond the first 400 slowly (corrections of
+  2026-11-22, below). It dropped arrivals meanwhile, so memory and latency at
+  these rates are partly set by that. At 4 GB both allocators sit near it, so memory there reflects SAMM's
   larger footprint per request in flight, as in (a); at 2 GB jemalloc's queue
   is larger, as at k = 2.5. CPU per request falls with load for both
   (descriptive).
@@ -1034,6 +1043,43 @@ infra/vm.sh study extra-rate 4096m 2000
 - *What this replaces:* (c)'s 2 GB run at k = 2.5 used shorter holds; it is
   kept and reported as a supplementary result, superseded for the higher-load
   question by the 2 GB run here. (d)'s 4 GB at k = 3.0 was never run.
+
+## Corrections and limitations found on 2026-11-22
+
+Found re-checking the write-up against the result files and archived logs. No
+result, table or test changes. These are corrections to explanations.
+
+1. **The load generator ran short of users in every campaign, the main study
+   included.** k6 creates 400 users in advance (`PRE_ALLOCATED_VUS`) and adds
+   more during the run. In every campaign the runs with dropped requests are
+   exactly the runs that needed more than 400 users (main study: 100 of 100
+   jemalloc, 42 of 100 SAMM), and none reached `MAX_VUS` (1,400). The plateau
+   just under 1,000 users fits 400 plus about one a second for 600 s (an
+   inference; the first 400 take about 230 s to create). The effect on
+   survival, latency and throughput was not tested.
+2. **The refused half-rate profiles do not show a profiler limit.** Mean
+   request time was 817 and 829 ms at 750 and 1,000 req/s against 794-795 at
+   500, while k6 grew from 400 to 572 and 769 users. At those rates more than
+   400 requests are in flight even with no slowdown. Profiling at 500 req/s
+   was chosen on the wrong diagnosis; its tables had at most 0.001 % fallbacks.
+   Comments in `server/scripts/study.sh` and the messages of commits 097c54b
+   and 0c09f02 still give the old reason.
+3. **The baseline is not stock Node.** Node uses glibc; the baseline preloads
+   jemalloc with default settings. At saturation SAMM is +34.5 % over jemalloc
+   and +2.7 % over glibc (Phase 8). Every headline claim names jemalloc.
+4. **SAMM can be OOM-killed.** None of its trace-driven study runs was, but in
+   Phase 8 it was killed at 500 closed-loop users (jemalloc survived) and at
+   80 % of its own capacity.
+5. **The main study's +2.0 % throughput compares different seeds.** On the 84
+   seeds both completed it is +5.2 req/s, about +0.7 % (supplementary).
+6. **Failed requests are not 0 % in every run.** Killed runs failed up to
+   50.7 %, and the completed k = 2.5 jemalloc runs up to 0.06 %.
+7. **Deviations from the written method:** 4 GB at the main load was not run;
+   the k = 2.5 and higher-rate extras were added post hoc; Phase 8 repeated
+   only throughput in reverse order (I-5 says I-1 to I-3).
+8. **Page faults are part of the gain over jemalloc; how much was not
+   isolated.** glibc, which keeps memory, came within about 3 % of SAMM's CPU
+   per request.
 
 ## Phase 11: statistics and reporting
 

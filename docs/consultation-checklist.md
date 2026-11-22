@@ -1,5 +1,11 @@
 # Consultation checklist: SAMM, with the author of LLAMA
 
+> **Superseded for results (2026-11-22).** The numbers here are pilot results from a
+> laptop. Do not quote them. On the study VM SAMM's saturated throughput is +2.7 %
+> over stock Node's glibc (not +13.6 or +14 %) and +34.5 % over jemalloc, and SAMM
+> can itself be OOM-killed. Final results and their limits: `vm-test-plan.md`,
+> Phases 8-10 and "Corrections and limitations found on 2026-11-22".
+
 LLAMA: Maas, Andersen, Isard, Javanmard, McKinley, Raffel, *Learning-based Memory
 Allocation for C++ Server Workloads*, ASPLOS 2020.
 

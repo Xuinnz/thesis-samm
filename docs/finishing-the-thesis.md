@@ -12,6 +12,13 @@ is reported under that design, whatever it shows. Nothing in the design is
 changed because of a result. When a case is not in this document, stop and ask
 the user; do not improvise a rule.
 
+**Status 2026-11-22: every run below is finished.** This guide was written
+before the results. What was learned since is in the runbook under
+"Corrections and limitations found on 2026-11-22" and in section 7 here; where
+they differ from an expectation written below, they win. The design of the
+extras did change after results were seen, by the user's decision with the
+panel's request, and is reported as post hoc.
+
 ## 1. What is left, in order
 
 | # | Step | Command, from the laptop | Machine time |
@@ -140,7 +147,7 @@ three metrics), not with 0.05.
 | H₀ rejected, and the change is against SAMM | SAMM was significantly worse on this metric. **Expect this for peak memory**: SAMM reserves its pool and sat at 84-95 % of the limit in the β passes, above the baseline. It is the cost of the design and goes in the results as such | Do not soften it, move it to a footnote, or explain it away. The thesis's claim is the trade: more memory held, for less CPU, fewer page faults and lower latency |
 | H₀ not rejected | No significant difference was found on this metric at n = 100 | "A trend", "marginally significant", "would be significant without the correction" |
 | p between 0.0167 and 0.05 | Not rejected at the adjusted α. State p | Do not switch to α = 0.05 for that metric |
-| Throughput: no difference, or a small one | Expected. At k = 2.0 the peak rate (1,000 req/s) is above the baseline's capacity (about 877 req/s in Phase 8) but below SAMM's (about 1,185), and most minutes are below both. The main study's throughput gap is the baseline's shortfall at peaks, not the capacity gap; Phase 8 measures the capacity gap | Do not quote Phase 8's +34.5 % as the main study's result |
+| Throughput: no difference, or a small one | Expected. At k = 2.0 the peak rate (1,000 req/s) is above the baseline's capacity (about 877 req/s in Phase 8) but below SAMM's (about 1,185), and most minutes are below both. The main study's throughput gap is the baseline's shortfall at peaks (partly k6's shortage of users, and +0.7 % on matched seeds), not the capacity gap; Phase 8 measures the capacity gap | Do not quote Phase 8's +34.5 % as the main study's result |
 | Mann-Whitney chosen for every metric | Normal for latency and for memory near a hard limit (skewed). Report the rank-biserial effect size the script gives | |
 
 Supporting measures (section 4 of the report: P95, CPU, page faults, dropped
@@ -193,8 +200,8 @@ finishes. n = 15: the same tests, with much less power.
 | `the confirming run gives beta = X, below the Y applied` | The pool sized by pass 1 is too large once it is in use | Stop. The method iterates once. Applying X is a second iteration and a stated deviation: the user decides |
 | β printed above 1 and applied as 1.0 | The pool cannot exceed what the container allows. Expected at 2 GB and 4 GB (the rehearsal gave 1.03) | State it in the write-up |
 | `extra-rate`: `X % of managed allocations fell back to malloc (over 1 %)` | The 500 req/s table's floors leave too little room at this load | Stop and ask the user. Do not raise floors by hand or loosen the limit |
-| `extra-rate`: `the profiling run dropped X % of its requests` | The profiler could not keep up at half the run's rate; the trace would be distorted | Stop and ask the user. Do not lower the rate or train on it anyway |
-| `extra-rate`: runs at k6's 1,400-user cap (dropped iterations large in both conditions) | One core cannot serve 2,000 req/s; expected, stated in advance | Report it; memory and latency are partly set by the cap |
+| `extra-rate`: `the profiling run dropped X % of its requests` | The trace is incomplete. The cause can be k6's own shortage of users (it was on 2026-11-19), not only a slow profiled server | Stop and ask the user. Do not lower the rate or train on it anyway |
+| `extra-rate`: runs at k6's 1,400-user cap (dropped iterations large in both conditions) | The 1,400 cap was never reached: k6 creates users beyond the first 400 slowly | Report the shortage for every campaign; memory and latency are partly set by it |
 | `extra-sat`: `the $limit table is not committed yet` | `extra-mem 2048m` has not finished | Run it first |
 | `extra-sat`: `the host probe before the calibration failed` | The host is slow; the capacities, and so the k, would be understated | Wait a few hours and run the same command again |
 | `extra-sat`: `SAMM never reached 98 % CPU in the sweep` | Its capacity is only a lower bound, below 1,250 req/s: the k cannot be decided | Stop and ask the user (a wider sweep is their call) |
@@ -203,7 +210,7 @@ finishes. n = 15: the same tests, with much less power.
 | The command stopped part-way | The VM is still on the extra's branch | Run the same command again: it continues from the step it reached. Do not `git switch main` by hand while the table is uncommitted |
 | No run killed, and SAMM's peak memory well above the baseline's | Expected: memory is no longer the constraint, and SAMM's ceiling grows with the container while its floors do not | Report memory as the cost; the comparison of interest is now CPU per request, page faults and latency |
 | A test not significant at n = 15 | "Not detected at n = 15." With 15 runs only large effects are detectable | Do not write "no effect", and do not add runs after seeing the p-value |
-| Week 1 and week 2 give the same picture | The expected and honest result: the two weeks differ by under 1 % in mean rate. It shows the table is not tuned to one week's traffic; it is a mild drift test, not surge against off-peak | Do not test "week 1 against week 2" formally unless the user asks; compare the two rows of `extras-summary.md` |
+| Week 1 and week 2 give the same picture | The expected and honest result: the two weeks differ by under 1 % in mean rate. It shows the table carried over to a similar week; it is a mild drift test, not surge against off-peak | Do not test "week 1 against week 2" formally unless the user asks; compare the two rows of `extras-summary.md` |
 | Week 2 clearly worse for SAMM | The table trained on week 1 did not carry over. A real finding | Report it; tell the user |
 
 `benchmark-results/extras-summary.md` puts the main study and every extra
@@ -244,6 +251,20 @@ to `fs`, `zlib` or `crypto` (checked), so no measured result is affected; it
 is a limit on where request-end reclamation can be used as it stands, and
 belongs with the limitation already stated about a call site the first layer
 labels wrongly.
+
+Also required (added 2026-11-22, details in the runbook's corrections):
+
+- the baseline is jemalloc with default settings, stock Node uses glibc, and
+  against glibc SAMM's saturated throughput gain is 2.7 %;
+- no claim that SAMM cannot be OOM-killed: it was, in Phase 8;
+- the load generator ran short of users in every campaign, the main study
+  included, with untested effect on the results;
+- +2.0 % throughput is given with the matched-seed +0.7 % beside it;
+- the GC share is indicative;
+- the added extras are post hoc, 4 GB at the main load was not run, and
+  Phase 8's order control covered throughput only;
+- the routing model was tested on one six-site workload and not compared with
+  a hand-written table.
 
 ## 8. Stop and ask the user when
 
