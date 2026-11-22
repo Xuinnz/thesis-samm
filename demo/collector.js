@@ -59,6 +59,7 @@ const RECORD_DIR = path.join(__dirname, 'recordings');
 const UI_DIR = path.join(__dirname, 'ui');
 const { readTable } = require('./table');
 const k6dash = require('./k6dash');
+const { k6Metric, requestCounters, successfulRate } = require('./k6rest');
 const { performance } = require('perf_hooks');
 const REPO = path.resolve(__dirname, '..');
 
@@ -138,12 +139,6 @@ function getJson(url, timeoutMs = 400) {
   });
 }
 
-function k6Metric(payload, id) {
-  if (!payload || !Array.isArray(payload.data)) return null;
-  const m = payload.data.find((x) => x.id === id);
-  return m && m.attributes ? m.attributes.sample : null;
-}
-
 // -------------------------------------------------------------- state/deltas
 // Rates are taken over MONOTONIC time. This machine's wall clock is stepped
 // forward ~3.4 s every 32 s (WSL2 time sync), and dividing one real second of
@@ -207,21 +202,23 @@ async function sample() {
 
   const k6 = await getJson(`${K6_API}/v1/metrics`);
   if (k6) {
-    const reqs = k6Metric(k6, 'http_reqs');
+    const counts = requestCounters(k6);
     const dur = k6Metric(k6, 'http_req_duration');
     const proc = k6Metric(k6, 'processing_time');
     const drop = k6Metric(k6, 'dropped_iterations');
-    const fail = k6Metric(k6, 'http_req_failed');
     const vus = k6Metric(k6, 'vus');
     // http_reqs carries a running "rate", but it is cumulative over the whole
     // test. Differencing the count gives the rate over the last interval, which
     // is what a live graph should show.
-    const count = reqs ? reqs.count : null;
+    const count = counts ? counts.sent : null;
+    const ok = counts ? counts.succeeded : null;      // throughput is what SUCCEEDED (k6rest.js)
     // Cumulative, so the page can report dropped iterations as a share of the
     // whole run so far -- the same ratio the run summary reports at the end.
     out.requests = count;
-    out.rps = Math.round(rate(count, prev.reqs, dt) ?? (reqs ? reqs.rate : 0)) || null;
-    prev.reqs = count;
+    out.succeeded = ok;
+    const okRate = rate(ok, prev.reqs, dt);
+    out.rps = okRate === null ? null : Math.round(okRate);
+    prev.reqs = ok;
     // NOTE p95, not p99. k6's REST API formats trends as a fixed set
     // (avg/min/med/max/p(90)/p(95)); p99 is only available from the end-of-test
     // summary. Showing a live "p99" that differs from the reported one invites
@@ -229,7 +226,7 @@ async function sample() {
     if (dur) { out.e2e_p95 = +(dur['p(95)'] ?? 0).toFixed(1); out.e2e_med = +(dur.med ?? 0).toFixed(1); }
     if (proc) { out.alloc_p95 = +(proc['p(95)'] ?? 0).toFixed(2); out.alloc_med = +(proc.med ?? 0).toFixed(2); }
     if (drop) out.dropped = drop.count ?? null;
-    if (fail) out.failed_pct = +((fail.value ?? 0) * 100).toFixed(2);
+    if (counts) out.failed_pct = counts.failedPct;
     if (vus) out.vus = vus.value ?? null;
   } else {
     prev.reqs = null;
@@ -439,7 +436,7 @@ function summaryFrom(exportPath) {
   return {
     mode: MODE, label: LABEL,
     requests: reqs,
-    throughput_rps: g('http_reqs', 'rate'),
+    throughput_rps: successfulRate(g('http_reqs', 'rate'), g('http_req_failed', 'value')),
     dropped, dropped_pct: reqs + dropped ? (100 * dropped) / (reqs + dropped) : 0,
     failed_pct: (g('http_req_failed', 'value') || 0) * 100,
     // p99 is available HERE, from the end-of-test summary, and nowhere live.
