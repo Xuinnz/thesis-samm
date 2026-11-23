@@ -55,7 +55,13 @@ const REPLAY = arg('replay', null);
 // Sent in every hello. A page left open across a collector restart (a new
 // replay, say) reconnects on its own; this is how it knows to start clean.
 const SESSION = Date.now();
-const RECORD_DIR = path.join(__dirname, 'recordings');
+// --record-dir: where recordings are listed, archived and drawn as the
+// reference line from. A replay given its own folder sees only the runs in it.
+const RECORD_DIR = path.resolve(arg('record-dir', path.join(__dirname, 'recordings')));
+// Replay only. --speed 8 plays a 10-minute run in 75 s (the chart axes keep the
+// recorded seconds); --start-at <epoch ms> lets two collectors start together.
+const SPEED = Math.max(Number(arg('speed', 1)) || 1, 0.1);
+const START_AT = Number(arg('start-at', 0)) || 0;
 const UI_DIR = path.join(__dirname, 'ui');
 const { readTable } = require('./table');
 const k6dash = require('./k6dash');
@@ -335,7 +341,7 @@ async function replay(file) {
     const { event, data } = JSON.parse(line);
     const at = data && (data.tm ?? data.t);
     if (last !== null && at) {
-      await new Promise((r) => setTimeout(r, Math.min(5000, Math.max(0, at - last))));
+      await new Promise((r) => setTimeout(r, Math.min(5000, Math.max(0, at - last)) / SPEED));
     }
     if (at) last = at;
     emit(event, data);
@@ -779,7 +785,12 @@ server.listen(PORT, () => {
   console.log(`[collector] container=${CONTAINER} mode=${MODE} k6=${K6_API} server=${SERVER}`);
   console.log(`[collector] POST /mode {mode}   POST /run {k,seed,minutes}   POST /stop   GET /status`);
   console.log(`[collector] dashboard: http://localhost:${PORT}/   warmup=${WARMUP}   rolling window=${WINDOW_S}s`);
-  if (REPLAY) { replay(REPLAY).catch((e) => console.error(e)); return; }
+  if (REPLAY) {
+    const wait = Math.max(0, START_AT - Date.now());
+    if (wait) console.log(`[collector] replay starts in ${Math.round(wait / 1000)} s, at ${SPEED}x`);
+    setTimeout(() => replay(REPLAY).catch((e) => console.error(e)), wait);
+    return;
+  }
   // An up -> down transition is the interesting moment of the whole demo: the
   // baseline dying under load. Without this the dashboard would just go quiet.
   let wasUp = false;

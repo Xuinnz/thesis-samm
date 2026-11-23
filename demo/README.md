@@ -38,6 +38,34 @@ docker build -f docker/samm-environment/Dockerfile -t samm-enabled:bench .
 Live runs also need k6 (v0.55.0) and free ports 3000 (server), 6565 and 5665
 (k6), 9100 (collector). A replay needs neither Docker nor k6.
 
+### Defence replay: the VM recordings (2026-11-22)
+
+Two scenes recorded on the study VM from the main study's own runs (same
+commit, table, images and settings), with `demo/record-run.js`:
+
+| Scene | Seed | What happens |
+|---|---|---|
+| `r35` | 20250946 | typical: both survive |
+| `r62` | 20250973 | the baseline (V8 on jemalloc) is OOM-killed about 9 minutes into the load; SAMM finishes at 96 % of the limit |
+
+Once, after copying the recordings from the VM:
+
+```bash
+node demo/prepare-defence-replay.js vm-results/demo-20261122 demo/recordings/defence
+```
+
+Then, per scene (8x by default: ten minutes in 75 s; open both pages within 20 s):
+
+```bash
+demo/replay-defence.sh r62
+```
+
+These are illustrations, not results: quote the paper's numbers. The prepare
+step drops k6's start-up (about 230 s with no request sent) and adds each
+run's summary from the harness's own result file. Replay flags on the
+collector: `--speed`, `--start-at` (epoch ms, so two collectors start
+together) and `--record-dir` (the folder the reference line comes from).
+
 ### A. Replay: the safest way to present (one laptop)
 
 Two recorded runs, side by side, from two collectors on one machine. The
