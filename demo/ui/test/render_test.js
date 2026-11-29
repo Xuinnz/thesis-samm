@@ -83,7 +83,7 @@ async function boot() {
     '/recordings': { recordings: [{ name: 'SAMM-baseline-k2.0-s2025-x.jsonl', mode: 'baseline', k: '2.0', seed: 2025, mtime: 1 }] },
   };
   const ghostLines = [0, 1, 2].map((i) => JSON.stringify({
-    event: 'metrics', data: { t: 1000 + i * 1000, up: true, rss_mb: 900 + i, rps: 600 + i, e2e_p95: 1500 + i },
+    event: 'metrics', data: { t: 1000 + i * 1000, up: true, rss_mb: 900 + i, rps: 600 + i, alloc_p95: 150 + i },
   })).join('\n');
 
   const posted = [];
@@ -141,7 +141,8 @@ const txt = (w, id) => w.document.getElementById(id).textContent.trim();
   if (has('memory-density-current')) assert.match(txt(window, 'memory-density-current'), /931 MB \/ 1024 MB/);
   if (has('hero-rps')) {
     assert.strictEqual(txt(window, 'hero-rps'), '718');
-    assert.strictEqual(txt(window, 'hero-p95'), '812');
+    // processing time (alloc_p95 64.1), not end to end (e2e_p95 812.4)
+    assert.strictEqual(txt(window, 'hero-p95'), '64');
     assert.strictEqual(txt(window, 'hero-rss'), '931');
     assert.match(txt(window, 'hero-rss-limit'), /of 1024 MB/);
   }
@@ -215,7 +216,9 @@ const txt = (w, id) => w.document.getElementById(id).textContent.trim();
 
   // Rolling latency: the last k6 dashboard window wins over the cumulative p95,
   // and the page says which one it is showing.
-  emit('metrics', sample({ e2e_p95: 1500, e2e_p95_roll: 480, e2e_p99_roll: 900, roll_window_s: 5 }));
+  // End-to-end values are present and must be ignored: latency is processing time.
+  emit('metrics', sample({ e2e_p95: 1500, e2e_p95_roll: 1700, e2e_p99_roll: 2900,
+    alloc_p95: 70, alloc_p95_roll: 480, alloc_p99_roll: 900, roll_window_s: 5 }));
   if (has('hero-p95')) {
     assert.strictEqual(txt(window, 'hero-p95'), '480');
     assert.match(txt(window, 'hero-p95-source'), /last 5 s · p99 900 ms/);
@@ -243,7 +246,7 @@ const txt = (w, id) => w.document.getElementById(id).textContent.trim();
   emit('stage', { name: 'k6', status: 'running', k: '2.0', seed: 2025, minutes: 3 });
   emit('metrics', sample());
   if (has('hero-p95')) {
-    assert.strictEqual(txt(window, 'hero-p95'), '812');
+    assert.strictEqual(txt(window, 'hero-p95'), '64');
     assert.strictEqual(txt(window, 'hero-p95-source'), 'cumulative');
   }
   emit('stage', { name: 'k6', status: 'done', code: 0 });
@@ -252,7 +255,7 @@ const txt = (w, id) => w.document.getElementById(id).textContent.trim();
   // cumulative made the label flip to rolling the moment load began, and the
   // reference was briefly "not comparable" for no reason.
   emit('stage', { name: 'k6', status: 'running', k: '2.0', seed: 2025, minutes: 3 });
-  emit('metrics', sample({ e2e_p95: null, rps: null }));
+  emit('metrics', sample({ alloc_p95: null, rps: null }));
   assert.strictEqual(Live.latency.source, 'none');
   if (has('latency-note')) {
     assert.match(txt(window, 'latency-note'), /waiting for the first requests/);
@@ -265,7 +268,7 @@ const txt = (w, id) => w.document.getElementById(id).textContent.trim();
   // reference it would draw nothing. The newest run WITH traffic is used.
   const keptRuns = routes['/recordings'];
   const emptyRun = 'SAMM-baseline-k2.0-s2025-empty.jsonl';
-  recordingText[emptyRun] = JSON.stringify({ event: 'metrics', data: { t: 1, up: true, rss_mb: 30, rps: null, e2e_p95: null } });
+  recordingText[emptyRun] = JSON.stringify({ event: 'metrics', data: { t: 1, up: true, rss_mb: 30, rps: null, alloc_p95: null } });
   routes['/recordings'] = { recordings: [{ name: emptyRun, mode: 'baseline', k: '2.0', seed: 2025, mtime: 2 }, ...keptRuns.recordings] };
   Live.ghost = null;
   await Live.loadGhost();
@@ -276,7 +279,7 @@ const txt = (w, id) => w.document.getElementById(id).textContent.trim();
   // its own, after the restarted collector's run-start event has gone out. The
   // new session id in hello is what clears the old run.
   emit('hello', { label: 'SAMM', session: 1 });
-  emit('metrics', sample({ e2e_p95_roll: 480, roll_window_s: 5 }));
+  emit('metrics', sample({ alloc_p95_roll: 480, roll_window_s: 5 }));
   assert.ok(Live.series.t.length > 0 && Live.hasRolling);
   emit('hello', { label: 'SAMM', session: 2 });
   assert.strictEqual(Live.series.t.length, 0, 'a new collector session must clear the old run');
@@ -384,6 +387,10 @@ const txt = (w, id) => w.document.getElementById(id).textContent.trim();
   assert.match(txt(window, 'death-title'), /out of memory/);
   assert.match(txt(window, 'death-body'), /1016\.7 MB/);
   assert.match(txt(window, 'death-body'), /137 \(SIGKILL\)/);
+  // the reading taken while the kernel frees memory is not shown as "before it died"
+  assert.doesNotMatch(txt(window, 'death-body'), /last RSS/);
+  assert.match(txt(window, 'death-body'), /highest memory reading, last 10 s/);
+  assert.match(txt(window, 'death-body'), /between two once-a-second readings/);
   window.document.getElementById('death-close').dispatchEvent(new window.Event('click'));
 
   // A hand-stopped container also exits 137. Claiming THAT was an

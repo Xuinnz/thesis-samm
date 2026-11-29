@@ -70,8 +70,8 @@
 
       <div class="rounded-2xl bg-white p-4 shadow-sm">
         <p class="flex items-baseline justify-between text-xs font-semibold uppercase tracking-wide text-slate-500">
-          <span class="metric-title group relative cursor-default outline-none" tabindex="0">Latency p95
-            <span class="metric-tip pointer-events-none invisible absolute top-full left-0 z-50 mt-1 rounded-md bg-[#0b1428] text-white opacity-0 shadow-sm transition-opacity group-hover:visible group-hover:opacity-100 group-focus:visible group-focus:opacity-100">Response time that 95% of requests beat. Lower is better.</span>
+          <span class="metric-title group relative cursor-default outline-none" tabindex="0">Processing time p95
+            <span class="metric-tip pointer-events-none invisible absolute top-full left-0 z-50 mt-1 rounded-md bg-[#0b1428] text-white opacity-0 shadow-sm transition-opacity group-hover:visible group-hover:opacity-100 group-focus:visible group-focus:opacity-100">Time the server spent on a request: 95% of requests were faster. The deliberate wait each test request asks for is left out. Lower is better.</span>
           </span>
           <span id="hero-p95-source" class="normal-case font-normal tracking-normal text-slate-400"></span>
         </p>
@@ -126,7 +126,7 @@
         <div id="throughput-chart" class="min-h-[200px] w-full flex-1"></div>
       </div>
       <div class="flex h-full min-h-0 flex-col rounded-2xl bg-white p-4 shadow-sm">
-        <h3 class="mb-2 text-sm font-semibold text-slate-800">Latency p95 (ms)
+        <h3 class="mb-2 text-sm font-semibold text-slate-800">Processing time p95 (ms)
           <span id="latency-note" class="font-normal text-slate-400">— cumulative since the run began</span>
         </h3>
         <div id="latency-chart" class="min-h-[200px] w-full flex-1"></div>

@@ -21,6 +21,8 @@ const Live = {
   sample: null,       // newest metrics event
   prev: null,         // the one before it, for rates
   derived: {},
+  // Latency is PROCESSING time (request duration minus the deliberate hold;
+  // the thesis's metric), not end to end. See LATENCY below.
   // p95r: rolling window (null where a window is missing). p95c: cumulative.
   series: { t: [], rss: [], rps: [], p95r: [], p95c: [] },
   hasRolling: false, // has this run produced a rolling window yet?
@@ -154,6 +156,15 @@ function derive() {
   };
 }
 
+// Which k6 numbers the latency chart, hero and reference line read. PROCESSING
+// time, the study's latency metric: request duration minus the hold the
+// endpoint is told to wait. End-to-end time is dominated by that deliberate
+// hold (about 1.7 s at p95 for both allocators), which hid the difference the
+// study measured. End to end stays in the run summary.
+const LATENCY = { roll: 'alloc_p95_roll', roll99: 'alloc_p99_roll', cumulative: 'alloc_p95' };
+Live.LATENCY = LATENCY;
+const val = (x) => (x === null || x === undefined ? null : x);
+
 // --------------------------------------------------------------- the stream
 function pushSample(s) {
   Live.prev = Live.sample;
@@ -165,14 +176,14 @@ function pushSample(s) {
     Live.series.t.push((clock(s) - Live.t0) / 1000);
     Live.series.rss.push(s.rss_mb);
     Live.series.rps.push(s.rps ?? 0);
-    const roll = s.e2e_p95_roll !== null && s.e2e_p95_roll !== undefined ? s.e2e_p95_roll : null;
+    const roll = val(s[LATENCY.roll]);
     Live.series.p95r.push(roll);
-    Live.series.p95c.push(s.e2e_p95 ?? null);
+    Live.series.p95c.push(val(s[LATENCY.cumulative]));
     if (roll !== null) {
       Live.hasRolling = true;
       Live.rollWindow = s.roll_window_s;
     }
-    if (s.e2e_p95 !== null && s.e2e_p95 !== undefined) Live.hasLatency = true;
+    if (val(s[LATENCY.cumulative]) !== null) Live.hasLatency = true;
     if (s.vus > 0 && s.cpu_pct != null && s.rss_mb != null && s.limit_mb) {
       Live.runStats.cpuSum += s.cpu_pct;
       Live.runStats.utilSum += (100 * s.rss_mb) / s.limit_mb;
@@ -202,8 +213,8 @@ function latencyOf(s) {
   // cumulative points into the gaps would draw a line that is half one
   // statistic and half another -- which is exactly how a SAMM run once ended
   // up plotted as cumulative against a rolling baseline.
-  if (Live.hasRolling) return s.e2e_p95_roll !== undefined ? s.e2e_p95_roll : null;
-  return s.e2e_p95;
+  if (Live.hasRolling) return val(s[LATENCY.roll]);
+  return val(s[LATENCY.cumulative]);
 }
 Live.latencyOf = latencyOf;
 
@@ -369,9 +380,9 @@ function seriesFromRecording(text) {
     series.t.push((clock(row.data) - t0) / 1000);
     series.rss.push(row.data.rss_mb);
     series.rps.push(row.data.rps ?? 0);
-    const roll = row.data.e2e_p95_roll ?? null;
+    const roll = val(row.data[LATENCY.roll]);
     series.p95r.push(roll);
-    series.p95c.push(row.data.e2e_p95 ?? null);
+    series.p95c.push(val(row.data[LATENCY.cumulative]));
     if (roll !== null) series.hasRolling = true;
   }
   return series.t.length ? series : null;

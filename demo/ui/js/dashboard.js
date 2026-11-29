@@ -349,7 +349,7 @@ function renderHero(live) {
   text('hero-p95', p95 === null || p95 === undefined ? NA : int(p95));
   text('hero-p95-source', rollingNow
     ? (p95 === null || p95 === undefined ? 'no window this moment'
-      : `last ${live.latency.window_s} s${s.e2e_p99_roll ? ` · p99 ${int(s.e2e_p99_roll)} ms` : ''}`)
+      : `last ${live.latency.window_s} s${s[Live.LATENCY.roll99] ? ` · p99 ${int(s[Live.LATENCY.roll99])} ms` : ''}`)
     : (p95 === null || p95 === undefined ? '' : 'cumulative'));
   const noLatency = !live.latency || live.latency.source === 'none';
   text('latency-note', (rollingNow
@@ -780,17 +780,28 @@ function renderDeath(live) {
   }
 
   const last = d.last || {};
+  // The last reading is taken while the kernel is already freeing the killed
+  // process's memory (it read 137 MB for a container killed at the 1,024 MB
+  // limit), so it is not shown as "before it died". The highest reading of the
+  // last 10 s and the kernel's own high-water mark are.
+  const ts = live.series.t, rss = live.series.rss;
+  const end = ts.length ? ts[ts.length - 1] : null;
+  const recent = end === null ? [] : rss.filter((v, i) => v !== null && ts[i] >= end - 10);
   const rows = [
     ['Docker reports OOM killed', d.oom_killed === null ? 'could not ask' : d.oom_killed ? 'yes' : 'no'],
     ['cgroup oom_kill counter', (d.last && d.last.oom_kills !== null && d.last.oom_kills !== undefined)
       ? String(d.last.oom_kills) : NA],
     ['exit code', d.exit_code === null ? NA : `${d.exit_code}${d.exit_code === 137 ? ' (SIGKILL)' : ''}`],
-    ['last RSS before it died', mb(last.rss_mb, 1)],
-    ['peak RSS', mb(last.peak_rss_mb, 1)],
+    ['highest memory reading, last 10 s', recent.length ? mb(Math.max(...recent), 1) : NA],
+    ['peak memory (kernel high-water mark)', mb(last.peak_rss_mb, 1)],
     ['limit', mb(last.limit_mb, 0)],
     ['during a run', d.during_run ? 'yes' : 'no'],
   ];
   if (d.run) rows.push(['run', `k = ${d.run.k}, seed ${d.run.seed}, ${d.run.minutes} min`]);
+  // A kill between two readings: the last readings are well below the limit,
+  // and only the kernel's high-water mark shows memory reaching it.
+  const highest = recent.length ? Math.max(...recent) : null;
+  const jumped = d.oom && highest !== null && last.peak_rss_mb && last.peak_rss_mb - highest > 50;
 
   const body = $('death-body');
   body.replaceChildren();
@@ -799,6 +810,13 @@ function renderDeath(live) {
     row.className = 'flex justify-between gap-6 border-b border-slate-100 py-1.5';
     row.innerHTML = `<span class="text-slate-500">${k}</span><span class="font-semibold text-slate-800">${v}</span>`;
     body.appendChild(row);
+  }
+  if (jumped) {
+    const note = document.createElement('p');
+    note.className = 'pt-2 text-xs text-slate-500';
+    note.textContent = `Memory jumped from ${mb(highest, 0)} to the limit between two once-a-second readings; `
+      + 'only the kernel\'s high-water mark caught it.';
+    body.appendChild(note);
   }
   setOpen('death-modal', true);
 }
