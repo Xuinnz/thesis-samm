@@ -54,17 +54,26 @@ Once, after copying the recordings from the VM:
 node demo/prepare-defence-replay.js vm-results/demo-20261122 demo/recordings/defence
 ```
 
-Then, per scene (8x by default: ten minutes in 75 s; open both pages within 20 s):
+Then, per scene (8x by default: ten minutes in 75 s):
 
 ```bash
 demo/replay-defence.sh r62
 ```
 
+Open both pages (SAMM <http://localhost:9100/v2.html>, baseline
+<http://localhost:9101/v2.html>). Nothing plays until you press **Start replay**
+on either page: it starts both at the same instant. A page opened or reloaded
+later catches up to the same point. **Replay again** restarts both. SAMM's own
+counters (fallbacks, detach failures, Layer 3 coverage) were not polled during
+the recording; the page shows the harness's end-of-run reading of them when
+the replay ends, labelled "end of run".
+
 These are illustrations, not results: quote the paper's numbers. The prepare
 step drops k6's start-up (about 230 s with no request sent) and adds each
 run's summary from the harness's own result file. Replay flags on the
-collector: `--speed`, `--start-at` (epoch ms, so two collectors start
-together) and `--record-dir` (the folder the reference line comes from).
+collector: `--speed`, `--wait-for-start` with `--peer <url>` (a Start button
+that starts the other screen too), `--start-at` (epoch ms) and `--record-dir`
+(the folder the reference line comes from).
 
 ### A. Replay: the safest way to present (one laptop)
 

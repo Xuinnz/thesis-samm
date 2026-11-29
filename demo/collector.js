@@ -54,7 +54,7 @@ const INTERVAL_MS = Number(arg('interval', 1000));
 const REPLAY = arg('replay', null);
 // Sent in every hello. A page left open across a collector restart (a new
 // replay, say) reconnects on its own; this is how it knows to start clean.
-const SESSION = Date.now();
+let SESSION = Date.now();
 // --record-dir: where recordings are listed, archived and drawn as the
 // reference line from. A replay given its own folder sees only the runs in it.
 const RECORD_DIR = path.resolve(arg('record-dir', path.join(__dirname, 'recordings')));
@@ -62,6 +62,11 @@ const RECORD_DIR = path.resolve(arg('record-dir', path.join(__dirname, 'recordin
 // recorded seconds); --start-at <epoch ms> lets two collectors start together.
 const SPEED = Math.max(Number(arg('speed', 1)) || 1, 0.1);
 const START_AT = Number(arg('start-at', 0)) || 0;
+// Replay only. --wait-for-start: play nothing until POST /replay/start (the
+// page's Start button). --peer <url,...>: the other collectors of the same
+// scene; a start from this page starts them at the same instant.
+const WAIT_FOR_START = process.argv.includes('--wait-for-start');
+const PEERS = String(arg('peer', '')).split(',').map((x) => x.trim()).filter(Boolean);
 const UI_DIR = path.join(__dirname, 'ui');
 const { readTable } = require('./table');
 const k6dash = require('./k6dash');
@@ -304,11 +309,40 @@ async function postMortem(last) {
 const clients = new Set();
 let recording = null;
 let replaying = false;
+// Replay state, and every frame sent so far: a page opened late, or reloaded,
+// is sent the whole run up to now, so its charts start where the others did.
+let replayState = REPLAY ? (WAIT_FOR_START ? 'waiting' : 'scheduled') : null;
+let replayStartsAt = null;
+let backlog = [];
 
 function emit(event, data) {
   const frame = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+  if (replaying) backlog.push(frame);
   for (const res of clients) { try { res.write(frame); } catch { clients.delete(res); } }
   if (recording) recording.write(JSON.stringify({ event, data }) + '\n');
+}
+
+/** Starts the replay at `at` (epoch ms). Again after it ended: a new session, so pages start clean. */
+function scheduleReplay(at) {
+  if (replayState === 'done') {
+    SESSION = Date.now();
+    backlog = [];
+    const hello = `event: hello\ndata: ${JSON.stringify({ label: LABEL, container: CONTAINER, replay: true, session: SESSION })}\n\n`;
+    for (const res of clients) { try { res.write(hello); } catch { clients.delete(res); } }
+  }
+  replayState = 'scheduled';
+  replayStartsAt = at;
+  emit('stage', { name: 'replay', status: 'scheduled', at });
+  setTimeout(() => replay(REPLAY).catch((e) => console.error(e)), Math.max(0, at - Date.now()));
+}
+
+function tellPeers(at) {
+  for (const peer of PEERS) {
+    const req = http.request(`${peer.replace(/\/$/, '')}/replay/start`, { method: 'POST', timeout: 1000,
+      headers: { 'Content-Type': 'application/json' } }, (res) => res.resume());
+    req.on('error', (e) => console.error(`[collector] peer ${peer}: ${e.message}`));
+    req.end(JSON.stringify({ at, fromPeer: true }));
+  }
 }
 
 // Records ONLY while a run is in progress. The first version recorded from
@@ -334,6 +368,8 @@ function stopRecording() {
 // the live run misbehaves in front of an audience, replay the good one.
 async function replay(file) {
   replaying = true;
+  replayState = 'playing';
+  emit('stage', { name: 'replay', status: 'playing', speed: SPEED });
   const lines = fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean);
   console.log(`[collector] replaying ${lines.length} events from ${path.basename(file)}`);
   let last = null;
@@ -348,6 +384,7 @@ async function replay(file) {
   }
   emit('stage', { name: 'replay', status: 'done' });
   replaying = false;
+  replayState = 'done';
 }
 
 
@@ -681,7 +718,8 @@ async function control(req, res) {
   if (req.method === 'GET' && req.url === '/status') {
     send(res, 200, { label: LABEL, mode: MODE, container_up: Boolean(findCgroup(CONTAINER)),
       running: Boolean(k6Proc), run: activeRun, switching, replaying, warmup: WARMUP,
-      defaults: RUN_DEFAULTS, loads: Object.keys(LOAD), replay: Boolean(REPLAY) });
+      defaults: RUN_DEFAULTS, loads: Object.keys(LOAD), replay: Boolean(REPLAY),
+      replay_state: replayState, replay_starts_at: replayStartsAt, speed: REPLAY ? SPEED : null });
     return true;
   }
   if (req.method === 'GET' && req.url === '/table') {
@@ -703,6 +741,15 @@ async function control(req, res) {
     if (!name.endsWith('.jsonl') || !fs.existsSync(file)) { send(res, 404, { error: 'no such recording' }); return true; }
     res.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Access-Control-Allow-Origin': '*' });
     fs.createReadStream(file).pipe(res);
+    return true;
+  }
+  if (REPLAY && req.method === 'POST' && req.url === '/replay/start') {
+    const b = await readBody(req);
+    if (replayState === 'scheduled' || replayState === 'playing') { send(res, 409, { ok: false, error: `replay is ${replayState}` }); return true; }
+    const at = Number(b.at) > 0 ? Number(b.at) : Date.now() + 1500;
+    if (!b.fromPeer) tellPeers(at);
+    scheduleReplay(at);
+    send(res, 202, { ok: true, at, peers: PEERS.length });
     return true;
   }
   if (REPLAY && req.method === 'POST') { send(res, 409, { ok: false, error: 'collector is in replay mode' }); return true; }
@@ -768,6 +815,7 @@ const server = http.createServer(async (req, res) => {
       'Access-Control-Allow-Origin': '*',
     });
     res.write(`event: hello\ndata: ${JSON.stringify({ label: LABEL, container: CONTAINER, replay: Boolean(REPLAY), session: SESSION })}\n\n`);
+    for (const frame of backlog) res.write(frame);
     clients.add(res);
     req.on('close', () => clients.delete(res));
     return;
@@ -786,9 +834,13 @@ server.listen(PORT, () => {
   console.log(`[collector] POST /mode {mode}   POST /run {k,seed,minutes}   POST /stop   GET /status`);
   console.log(`[collector] dashboard: http://localhost:${PORT}/   warmup=${WARMUP}   rolling window=${WINDOW_S}s`);
   if (REPLAY) {
-    const wait = Math.max(0, START_AT - Date.now());
-    if (wait) console.log(`[collector] replay starts in ${Math.round(wait / 1000)} s, at ${SPEED}x`);
-    setTimeout(() => replay(REPLAY).catch((e) => console.error(e)), wait);
+    if (WAIT_FOR_START) {
+      console.log(`[collector] replay ready at ${SPEED}x: press Start replay on the page${PEERS.length ? ' (starts the other screen too)' : ''}`);
+      return;
+    }
+    const at = Math.max(Date.now(), START_AT);
+    if (at > Date.now()) console.log(`[collector] replay starts in ${Math.round((at - Date.now()) / 1000)} s, at ${SPEED}x`);
+    scheduleReplay(at);
     return;
   }
   // An up -> down transition is the interesting moment of the whole demo: the

@@ -32,6 +32,17 @@ const pct = (v, d = 2) => (v === null || v === undefined ? NA : `${Number(v).toF
 const int = (v) => (v === null || v === undefined ? NA : Math.round(v).toLocaleString());
 
 // --------------------------------------------------------------- header
+/** SAMM's counters: live, or (in a replay) the run's end-of-run snapshot. */
+function allocOf(live) {
+  return (live.sample && live.sample.allocator) || live.allocatorEnd || null;
+}
+/** What to say where the counters are missing. */
+function noAlloc(live) {
+  const samm = live.status && live.status.mode === 'samm';
+  return samm && live.status.replay ? 'shown when the run ends' : 'SAMM mode only';
+}
+const endTag = (live) => (!(live.sample && live.sample.allocator) && live.allocatorEnd ? ' · end of run' : '');
+
 function renderHeader(live) {
   const mode = live.status ? live.status.mode : null;
   const isSamm = mode === 'samm';
@@ -47,11 +58,25 @@ function renderHeader(live) {
       !live.connected ? 'bg-slate-300' : up ? 'bg-green-500' : 'bg-amber-400'}`;
   });
   const label = live.status ? live.status.label : (live.hello && live.hello.label) || '';
+  const waiting = live.status && live.status.replay && live.status.replay_state === 'waiting';
   text('link-text', !live.connected ? 'disconnected — retrying'
+    : waiting ? `${label} · recorded run ready · press Start`
     : up ? `${label} · container up` : `${label} · container down`);
 
   const running = Boolean(live.status && live.status.running);
   const busy = Boolean(live.status && (live.status.switching || live.status.replaying));
+  // A replay: one Start button for both screens; the live controls are hidden.
+  const replay = Boolean(live.status && live.status.replay);
+  const rs = live.status && live.status.replay_state;
+  on('replay-btn', (btn) => {
+    btn.classList.toggle('hidden', !replay);
+    btn.textContent = rs === 'waiting' ? '▶ Start replay'
+      : rs === 'scheduled' ? 'Starting…'
+      : rs === 'playing' ? `Replaying at ${live.status.speed}×`
+      : '↻ Replay again';
+    btn.disabled = rs === 'scheduled' || rs === 'playing';
+  });
+  for (const id of ['test-btn', 'boost-btn']) on(id, (b) => b.classList.toggle('hidden', replay));
   on('test-btn', (btn) => {
     btn.textContent = running ? 'Stop run' : 'Test with K6';
     btn.disabled = busy || (!running && !up);
@@ -78,7 +103,7 @@ function renderHeader(live) {
     btn.className = `whitespace-nowrap rounded-full px-4 py-2 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-40 ${
       warm ? 'bg-amber-100 text-amber-800 border border-amber-300' : 'border border-slate-300 bg-white text-slate-700'}`;
   });
-  const alloc = live.sample && live.sample.allocator;
+  const alloc = allocOf(live);
   text('warmup-note', warm && alloc && alloc.warmedBytes
     ? `${Math.round(alloc.warmedBytes / 1048576)} MB pre-faulted` : '');
 
@@ -166,7 +191,7 @@ function renderArenas(live) {
   if (!host) return;
   host.replaceChildren();
   const table = live.table;
-  const alloc = live.sample && live.sample.allocator;
+  const alloc = allocOf(live);
 
   if (!table || !table.sites || !table.sites.length) {
     const empty = document.createElement('div');
@@ -265,15 +290,15 @@ function renderMlTiles(live) {
   text('kmeans-clusters-value', t ? t.cluster_count : NA);
   text('kmeans-note', t ? `cluster ${t.system_cluster} escapes its request → System` : '');
 
-  const alloc = live.sample && live.sample.allocator;
+  const alloc = allocOf(live);
   if (alloc) {
     // Same denominator the benchmark scripts use.
     const allocs = alloc.regionReclaimed + alloc.unmanaged + alloc.capacityFallbacks;
     text('fallback-rate-value', allocs ? pct((100 * alloc.capacityFallbacks) / allocs) : '0.00%');
-    text('fallback-note', `${int(alloc.capacityFallbacks)} of ${int(allocs)} allocations`);
+    text('fallback-note', `${int(alloc.capacityFallbacks)} of ${int(allocs)} allocations${endTag(live)}`);
   } else {
     text('fallback-rate-value', NA);
-    text('fallback-note', 'SAMM mode only');
+    text('fallback-note', noAlloc(live));
   }
 
   // Arena choice: the minimum-waste comparison, per call-site.
@@ -414,7 +439,7 @@ function renderHero(live) {
 function renderValidation(live) {
   if (!$('ml-validation')) return;
   const t = live.table;
-  const a = live.sample && live.sample.allocator;
+  const a = allocOf(live);
   const s = live.sample || {};
   const sites = t ? t.sites : [];
 
@@ -454,13 +479,13 @@ function renderValidation(live) {
     // detached successfully and then reads as empty, which fails a request
     // only on a bounds-checked read (readUInt8). The reachability oracle
     // (server/scripts/run_oracle.sh) measures escapes; this card cannot.
-    ['detach failures', a ? int(a.detachFailures) : 'SAMM mode only',
+    ['detach failures', a ? `${int(a.detachFailures)}${endTag(live)}` : noAlloc(live),
       a && a.detachFailures > 0 ? 'font-bold text-red-600' : undefined],
     ['failed requests', s.failed_pct === null || s.failed_pct === undefined ? NA : pct(s.failed_pct)],
   ]);
   on('val1-chip', (chip) => {
     if (!a) {
-      chip.textContent = 'SAMM mode only';
+      chip.textContent = noAlloc(live);
       chip.className = 'rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-500';
     } else if (a.detachFailures === 0) {
       chip.textContent = 'no detach failures';
@@ -511,7 +536,7 @@ function renderValidation(live) {
     const allocs = a.regionReclaimed + a.unmanaged + a.capacityFallbacks;
     const served = allocs - a.capacityFallbacks;
     text('val3-big', allocs ? pct((100 * served) / allocs, 1) : '100.0%');
-    text('val3-caption', `${int(served)} of ${int(allocs)} allocations served by the provisioned capacity`);
+    text('val3-caption', `${int(served)} of ${int(allocs)} allocations served by the provisioned capacity${endTag(live)}`);
 
     const binding = a.capacityFallbacks === 0 ? 'nothing — no misses'
       : a.budgetRefusals >= a.capacityFallbacks ? 'the global budget ceiling'
@@ -550,7 +575,7 @@ function renderValidation(live) {
     });
   } else {
     text('val3-big', NA);
-    text('val3-caption', 'SAMM mode only — the baseline has no quotas');
+    text('val3-caption', noAlloc(live) === 'SAMM mode only' ? 'SAMM mode only — the baseline has no quotas' : noAlloc(live));
     rowsInto('val3-rows', []);
     on('val3-bar', (bar) => bar.replaceChildren());
     on('val3-legend', (legend) => legend.replaceChildren());
@@ -609,12 +634,13 @@ function renderAllocator(live) {
   const body = $('allocator-body');
   if (!body) return;
   body.replaceChildren();
-  const a = live.sample && live.sample.allocator;
+  const a = allocOf(live);
   if (!a) {
     const p = document.createElement('p');
     p.className = 'col-span-2 text-sm text-slate-500';
     p.textContent = live.status && live.status.mode === 'baseline'
       ? 'V8 baseline: allocations go to Buffer.allocUnsafe and are freed by the garbage collector.'
+      : live.status && live.status.replay ? 'SAMM\'s counters were not polled while this run was recorded; they appear when it ends.'
       : 'Waiting for the allocator…';
     body.appendChild(p);
     return;
@@ -930,6 +956,10 @@ window.addEventListener('DOMContentLoaded', () => {
   // exists on one of the two layouts is skipped, not a TypeError.
   const click = (id, handler) => on(id, (el) => el.addEventListener('click', handler));
 
+  click('replay-btn', async () => {
+    await fetch('/replay/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    await Live.refreshStatus();
+  });
   click('test-btn', async () => {
     if (Live.status && Live.status.running) {
       await Live.post('/stop');

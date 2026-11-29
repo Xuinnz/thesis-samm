@@ -273,6 +273,7 @@ function connect() {
       resetSeries();
       Live.final = null;
       Live.death = null;
+      Live.allocatorEnd = null;
       // Its mode may differ, and the reference line is the other mode's run.
       refreshStatus().then(loadGhost);
     }
@@ -312,6 +313,13 @@ function connect() {
     Live.death = { ...JSON.parse(e.data), at: Date.now() };
     refreshStatus();
     refreshHistory();
+    notify();
+  });
+
+  // SAMM's end-of-run counters, in a replay of a run whose counters were not
+  // polled while it ran. Shown, labelled, from the moment the run ends.
+  es.addEventListener('allocator', (e) => {
+    Live.allocatorEnd = JSON.parse(e.data);
     notify();
   });
 

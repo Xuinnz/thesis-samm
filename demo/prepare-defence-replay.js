@@ -12,7 +12,9 @@
  *   - appends the run's 'final' event, built from the harness's own result
  *     file for that run, so the run-complete dialog shows the measured values;
  *   - names the file as the dashboard expects, so each folder's two files are
- *     each other's reference line (same seed, other allocator).
+ *     each other's reference line (same seed, other allocator);
+ *   - for SAMM, appends its end-of-run allocator counters (the harness's
+ *     r01-samm-allocator.json), shown by the dashboard when the replay ends.
  * Nothing else is changed.
  */
 const fs = require('fs');
@@ -47,6 +49,13 @@ for (const [tag, seed] of Object.entries(SCENES)) {
       run: { id: `${mode}-k2.0-s${seed}`, mode, k: '2.0', seed, minutes: 10, warmup: false },
       finished_at: finishedAt, recording: name,
     } });
+    // SAMM's own counters were not polled during the run (each poll is a request
+    // the server must answer). The harness reads them once, at the end; the
+    // dashboard shows them, labelled, when the replay ends.
+    const counters = path.join(src, tag, `r01-${cond}-allocator.json`);
+    if (mode === 'samm' && fs.existsSync(counters)) {
+      kept.push({ event: 'allocator', data: { ...JSON.parse(fs.readFileSync(counters, 'utf8')), at_end_of_run: true } });
+    }
     fs.mkdirSync(path.join(dst, tag), { recursive: true });
     fs.writeFileSync(path.join(dst, tag, name), kept.map((r) => JSON.stringify(r)).join('\n') + '\n');
     const cut = rows.filter((r) => r.event === 'metrics').length - kept.filter((r) => r.event === 'metrics').length;
