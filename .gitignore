@@ -99,3 +99,13 @@ recordings/
 results/
 # Files copied back from the benchmark VM (infra/vm.sh fetch).
 vm-results/
+
+# Thesis writing and defence material: kept on the laptop, never committed.
+docs/manuscript/
+chapter4-handoff/
+chapter4-handoff.zip
+defense-deck/
+defense-deck.zip
+# Oracle runs outside the reported two seeds (injection tests, laptop smoke).
+datasets/oracle/inject-*/
+datasets/oracle/laptop-smoke/

@@ -296,6 +296,11 @@
           <small id="run-k-note">arrival rate scales by k, every hold by 1/k</small>
         </label>
         <label class="samm-field">
+          <span>Peak rate, req/s (optional)</span>
+          <input id="run-rps" name="max_rps" type="number" min="50" max="5000" step="50">
+          <small id="run-rps-note">empty = the load point's own peak; holds stay at k's</small>
+        </label>
+        <label class="samm-field">
           <span>Schedule seed</span>
           <input id="run-seed" name="seed" type="number" min="0" step="1">
           <small>same seed = same request stream on both machines</small>

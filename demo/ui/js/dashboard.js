@@ -111,7 +111,7 @@ function renderHeader(live) {
   on('run-pill', (pill) => {
     if (run) {
       const elapsed = Math.round((Date.now() - run.startedAt) / 1000);
-      pill.textContent = `running k=${run.k} · seed ${run.seed}${run.warmup ? ' · warmed' : ''} · ${Math.floor(elapsed / 60)}m${String(elapsed % 60).padStart(2, '0')}s of ${run.minutes}m`;
+      pill.textContent = `running k=${run.k}${run.custom_peak ? ` · peak ${run.max_rps} req/s` : ''} · seed ${run.seed}${run.warmup ? ' · warmed' : ''} · ${Math.floor(elapsed / 60)}m${String(elapsed % 60).padStart(2, '0')}s of ${run.minutes}m`;
       pill.classList.remove('hidden');
     } else {
       pill.classList.add('hidden');
@@ -695,6 +695,16 @@ function openRunForm(live) {
   }
   $('run-seed').value = defaults.seed;
   $('run-minutes').value = defaults.minutes;
+  // The peak field is empty by default (the load point's own peak, shown as
+  // the placeholder); filling it changes only the peak arrival rate.
+  const peaks = (live.status && live.status.peaks) || {};
+  const rps = $('run-rps');
+  if (rps) {
+    rps.value = '';
+    const hint = () => { const p = peaks[select.value]; rps.placeholder = p ? `${p} (k = ${select.value})` : ''; };
+    hint();
+    select.onchange = hint;
+  }
   $('run-error').classList.add('hidden');
   setOpen('run-modal', true);
 }
@@ -754,7 +764,7 @@ function renderFinal(live) {
   const viaPage = fromPage ? ' · from samples' : '';
   const rows = [
     ['mode', f.mode === 'samm' ? `SAMM${f.run && f.run.warmup ? ' (warmup on)' : ''}` : 'V8 baseline'],
-    ['load point', f.run ? `k = ${f.run.k}, seed ${f.run.seed}, ${f.run.minutes} min` : NA],
+    ['load point', f.run ? `k = ${f.run.k}${f.run.custom_peak ? `, peak ${f.run.max_rps} req/s` : ''}, seed ${f.run.seed}, ${f.run.minutes} min` : NA],
     ['requests served', int(f.requests)],
     ['throughput', f.throughput_rps === null ? NA : `${f.throughput_rps.toFixed(1)} req/s`],
     ['dropped', `${int(f.dropped)} (${pct(f.dropped_pct)})`],
@@ -823,7 +833,7 @@ function renderDeath(live) {
     ['limit', mb(last.limit_mb, 0)],
     ['during a run', d.during_run ? 'yes' : 'no'],
   ];
-  if (d.run) rows.push(['run', `k = ${d.run.k}, seed ${d.run.seed}, ${d.run.minutes} min`]);
+  if (d.run) rows.push(['run', `k = ${d.run.k}${d.run.custom_peak ? `, peak ${d.run.max_rps} req/s` : ''}, seed ${d.run.seed}, ${d.run.minutes} min`]);
   // A kill between two readings: the last readings are well below the limit,
   // and only the kernel's high-water mark shows memory reaching it.
   const highest = recent.length ? Math.max(...recent) : null;
@@ -879,7 +889,7 @@ function renderHistory(live) {
     tr.innerHTML = `
       <td>${when}${run.source === 'recording' ? ' <span class="text-slate-400">(from recording)</span>' : ''}</td>
       <td>${run.mode === 'samm' ? 'SAMM' : 'V8 baseline'}${run.run && run.run.warmup ? ' <span class="text-amber-700">(warm)</span>' : ''}</td>
-      <td>${or(run.run && run.run.k)}</td>
+      <td>${or(run.run && run.run.k)}${run.run && run.run.custom_peak ? ` <span class="text-slate-400">@ ${run.run.max_rps} req/s</span>` : ''}</td>
       <td>${or(run.run && run.run.seed)}</td>
       <td>${or(run.run && run.run.minutes)}</td>
       <td>${or(run.requests, int)}</td>
@@ -978,6 +988,7 @@ window.addEventListener('DOMContentLoaded', () => {
       seed: Number($('run-seed').value),
       minutes: Number($('run-minutes').value),
     };
+    if ($('run-rps') && $('run-rps').value.trim() !== '') body.max_rps = Number($('run-rps').value);
     $('run-start').disabled = true;
     const res = await Live.post('/run', body);
     $('run-start').disabled = false;

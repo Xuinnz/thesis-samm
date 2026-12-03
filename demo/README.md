@@ -11,6 +11,12 @@ demo/
   table.js         reads model_weights.zig + the refinery's policy CSV
   ui/              the dashboard (Tailwind v4, uPlot, no build step at run time)
   recordings/      one .jsonl per run, written only while a run is in progress
+  replay-defence.sh        the VM recordings, both screens, one Start button
+  prepare-defence-replay.js  turns the VM recordings into replay files
+  record-run.js, record-on-vm.sh  how those recordings were made (2026-11-22)
+  live-on-vm.sh    the live dashboard on the study VM, through an ssh tunnel
+  live-on-laptop.sh  the live dashboard on this machine, one allocator at a time
+  build-run-browser.py, run-browser.template.html  the run browser page
 ```
 
 ## Run it
@@ -37,6 +43,79 @@ docker build -f docker/samm-environment/Dockerfile -t samm-enabled:bench .
 
 Live runs also need k6 (v0.55.0) and free ports 3000 (server), 6565 and 5665
 (k6), 9100 (collector). A replay needs neither Docker nor k6.
+
+### Defence day: what to run
+
+| To show | Run | Needs |
+|---|---|---|
+| A recorded study-machine run, both allocators side by side | `demo/replay-defence.sh r62` (or `r35`), see below | Node only |
+| Any of the study's runs, on request | open `defense-deck/run-browser.html`, see "Run browser" | a browser |
+| The system running now, on the laptop | `demo/live-on-laptop.sh` (SAMM; add `baseline` for the other), see section C | Docker, k6 |
+| The system running now, on the study VM | `demo/live-on-vm.sh`, see "Live on the cloud VM" | gcloud, internet |
+
+Only the replay and the run browser show the study's own runs. A live run, on
+the laptop or the VM, only shows that the system works: no host probe, no
+pinned cores, a short load. Quote the paper's numbers, never a live run's.
+
+### Run browser: every run of the study
+
+One self-contained page (no network, about 0.9 MB) with every run of the main
+study, the GC control and the supplementary experiments: both allocators'
+memory every 5 s, the kill point, the run's measured results, SAMM's end-of-run
+counters, and each experiment's tests. Pick an experiment and a replicate, or
+use the arrow keys; each run has its own link, such as
+`run-browser.html#main-study/r62`. Throughput, latency and CPU were not sampled
+over time in the study runs, so the page gives them as end-of-run values only.
+
+Build it again after any change to `vm-results/` or the template:
+
+```bash
+python3 demo/build-run-browser.py
+```
+
+It reads `vm-results/` and writes `defense-deck/run-browser.html`
+(`demo/build-run-browser.py <results dir> <out.html>` for other paths). The
+page's code is `demo/run-browser.template.html`.
+
+### Live on the cloud VM (fallback)
+
+`demo/live-on-vm.sh` runs the live dashboard on `samm-bench` and shows it on
+the laptop through an ssh tunnel. No host probe, profiler or telemetry: it is
+for showing the system run, not for measuring. Once per terminal:
+
+```bash
+export GCP_PROJECT=<project id> GCP_ZONE=asia-southeast1-b
+```
+
+About 30 minutes before the session (asks before starting the VM, pulls,
+rebuilds both images there, starts the collector in SAMM mode, and arms a
+power-off timer, 120 minutes by default):
+
+```bash
+demo/live-on-vm.sh up samm
+```
+
+In a second terminal, left running:
+
+```bash
+demo/live-on-vm.sh tunnel
+```
+
+Open <http://localhost:9100/v2.html> and press **Test with K6** (defaults: k =
+2.0, seed 20250973, 3 minutes; editable on the page). k6 takes about 4 minutes
+to start on the VM before the first request, so start a few minutes early. For
+the baseline, click **Back to V8 Baseline** and run the same seed; SAMM's run
+stays as the dashed line. Afterwards:
+
+```bash
+demo/live-on-vm.sh down
+```
+
+`demo/live-on-vm.sh status` shows the VM, collector and container. Settings:
+`VM_NAME` (samm-bench), `LOCAL_PORT` (9100), `SHUTDOWN_MINUTES` (120), and the
+run form's defaults `K`, `SEED`, `MINUTES`. If `up` stops at `git pull`, files
+were changed on the VM outside git: `infra/vm.sh ssh`, then
+`git checkout -- .` in `~/samm-final`, and run `up` again.
 
 ### Defence replay: the VM recordings (2026-11-22)
 
@@ -150,6 +229,9 @@ offer the wrong one; the `curl` lines start the right one directly.
 
 ### C. Live: one laptop, one mode after the other
 
+`demo/live-on-laptop.sh` does the steps below in one command (Ctrl+C stops it
+and removes the container; `SERVER_PORT=3100` if port 3000 is busy).
+
 Start as on the SAMM laptop in B, run the test, then click **Back to V8
 Baseline** and run the same k and seed. The dashed reference line is the other
 mode's most recent recorded run.
@@ -197,9 +279,14 @@ one the default, serve it as `/` by renaming.
 - **Boost with SAMM / Back to V8 Baseline** — starts the other container and
   waits for it to become healthy. The dialog shows the collector's real stages;
   nothing is simulated.
-- **Test with K6** — opens a form for load point (k), schedule seed and minutes,
-  then posts it. Use the **same seed on both machines**: that is what makes the
-  two screens a paired comparison rather than two different workloads.
+- **Test with K6** — opens a form for load point (k), an optional peak rate,
+  schedule seed and minutes, then posts it. Use the **same seed on both
+  machines**: that is what makes the two screens a paired comparison rather
+  than two different workloads. The peak rate (50-5000 req/s) replaces only
+  k's peak arrival rate and keeps k's hold times, as the study's 1,500 and
+  2,000 req/s runs did; left empty, the run uses k's own peak (500, 750, 1,000
+  or 1,250). A custom-peak run is labelled with it on the page and in its file
+  name (`...-s<seed>-r<peak>-...`).
 - **Charts** — RSS, throughput and p95 latency, once a second, all on axes that
   start at zero so two machines side by side can be compared directly.
   - **Latency is a rolling p95** over the last k6 dashboard window (5 s, set
@@ -280,7 +367,7 @@ one the default, serve it as `/` by renaming.
 | `GET /history` | archived run summaries, plus runs reconstructed from recordings |
 | `POST /mode {mode}` | swap the container; 409 while a run is going |
 | `POST /warmup {enabled}` | set warmup and restart SAMM with it; 409 while a run is going |
-| `POST /run {k,seed,minutes}` | start k6; 409 if one is already running |
+| `POST /run {k,seed,minutes,max_rps?}` | start k6 (`max_rps`: optional custom peak, 50-5000); 409 if one is already running or the values are refused |
 | `POST /stop`, `POST /replay {file}` | stop a run; replay a recording |
 
 ## Working on the UI

@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SAMM Run Browser</title>
+<style>
+:root {
+  --bg: #f6f7f9; --surface: #ffffff; --ink: #191919; --ink2: #5f6368; --line: #e3e6ea; --chip: #eef1f4;
+  --samm: #257de0; --base: #f47230; --kill: #c62828; --warn: #b26a00; --focus: #191919;
+  --samm-soft: rgba(37,125,224,.10); --base-soft: rgba(244,114,48,.10); --kill-soft: rgba(198,40,40,.10);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #111315; --surface: #1a1d20; --ink: #eceef0; --ink2: #a3a9b0; --line: #2c3136; --chip: #23272b;
+    --samm: #5aa2ee; --base: #f68a52; --kill: #ef5350; --warn: #f0a33a; --focus: #eceef0;
+    --samm-soft: rgba(90,162,238,.14); --base-soft: rgba(246,138,82,.14); --kill-soft: rgba(239,83,80,.16);
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #111315; --surface: #1a1d20; --ink: #eceef0; --ink2: #a3a9b0; --line: #2c3136; --chip: #23272b;
+  --samm: #5aa2ee; --base: #f68a52; --kill: #ef5350; --warn: #f0a33a; --focus: #eceef0;
+  --samm-soft: rgba(90,162,238,.14); --base-soft: rgba(246,138,82,.14); --kill-soft: rgba(239,83,80,.16);
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+.wrap { max-width: 1180px; margin: 0 auto; padding: 20px 16px 48px; }
+h1 { font-size: 22px; margin: 0 0 2px; }
+.sub { color: var(--ink2); margin: 0 0 16px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-bottom: 14px; }
+.controls { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; }
+label.ctl { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--ink2); min-width: 0; max-width: 100%; }
+#camp { width: 100%; }
+select, button { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 7px; padding: 6px 10px; }
+select { min-width: 0; max-width: 100%; }
+button { cursor: pointer; }
+button:hover { background: var(--chip); }
+button:focus-visible, select:focus-visible, .chip:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.check { display: flex; gap: 6px; align-items: center; font-size: 14px; color: var(--ink2); }
+.hint { font-size: 12px; color: var(--ink2); margin-left: auto; }
+.camp-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 16px; }
+.camp-title { font-weight: 650; font-size: 16px; }
+.camp-note { color: var(--ink2); font-size: 13.5px; margin-top: 2px; }
+.surv { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-start; }
+.pill { font-size: 13px; padding: 4px 10px; border-radius: 999px; background: var(--chip); white-space: nowrap; }
+.pill b { font-weight: 650; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+th, td { text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--line); font-size: 14px; }
+th:first-child, td:first-child { text-align: left; }
+th { font-size: 12px; color: var(--ink2); font-weight: 600; }
+.tbl-scroll { overflow-x: auto; }
+.tests { margin-top: 12px; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.chip { font-size: 12px; font-variant-numeric: tabular-nums; min-width: 40px; padding: 3px 0 2px; text-align: center; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); cursor: pointer; color: var(--ink); position: relative; }
+.chip.killed { border-bottom: 3px solid var(--kill); }
+.chip.suspect { border-bottom: 3px solid var(--warn); }
+.chip.sel { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+.chip.dim { opacity: .28; }
+.legend-row { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12.5px; color: var(--ink2); margin-top: 8px; }
+.sw { display: inline-block; width: 12px; height: 3px; vertical-align: middle; margin-right: 6px; border-radius: 2px; }
+.chart-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 16px; align-items: baseline; }
+.chart-title { font-weight: 650; }
+.key { display: flex; gap: 14px; font-size: 13px; color: var(--ink2); }
+.key span::before { content: ""; display: inline-block; width: 14px; height: 3px; border-radius: 2px; margin-right: 6px; vertical-align: middle; background: var(--c); }
+.chart-box { position: relative; margin-top: 8px; }
+svg { display: block; width: 100%; height: auto; }
+.axis text { fill: var(--ink2); font-size: 12px; }
+.grid line { stroke: var(--line); }
+.tip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 6px 9px; font-size: 13px; box-shadow: 0 2px 10px rgba(0,0,0,.12); white-space: nowrap; display: none; font-variant-numeric: tabular-nums; }
+.tip .row { display: flex; gap: 8px; align-items: center; }
+.tip .dot { width: 8px; height: 8px; border-radius: 50%; }
+.foot { font-size: 12.5px; color: var(--ink2); margin-top: 8px; }
+.grid2 { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 14px; }
+.grid2 > .card { min-width: 0; }
+@media (max-width: 860px) { .grid2 { grid-template-columns: minmax(0, 1fr); } .hint { margin-left: 0; } }
+.tag { font-size: 11px; padding: 1px 6px; border-radius: 4px; background: var(--chip); color: var(--ink2); margin-left: 6px; white-space: nowrap; }
+.ok { color: var(--ink); }
+.bad { color: var(--kill); font-weight: 650; }
+.warnc { color: var(--warn); font-weight: 650; }
+.good-chg { color: var(--samm); font-weight: 600; }
+.cost-chg { color: var(--base); font-weight: 600; }
+h2 { font-size: 15px; margin: 0 0 8px; }
+.muted { color: var(--ink2); }
+.theme-btn { position: absolute; top: 18px; right: 16px; font-size: 13px; padding: 4px 9px; }
+@media (max-width: 640px) { .theme-btn { position: static; margin: 0 0 12px; } .top { display: flex; flex-direction: column; } }
+.top { position: relative; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <h1>SAMM run browser</h1>
+    <p class="sub">Every run of the study, V8 on jemalloc against SAMM on the same seed: container memory every 5 s and the run's measured results.</p>
+    <button class="theme-btn" id="theme" type="button" aria-label="Toggle dark mode">Theme</button>
+  </div>
+
+  <div class="card controls">
+    <label class="ctl">Experiment
+      <select id="camp"></select>
+    </label>
+    <label class="ctl">Replicate
+      <span style="display:flex;gap:6px">
+        <button id="prev" type="button" aria-label="Previous replicate">&larr;</button>
+        <select id="rep"></select>
+        <button id="next" type="button" aria-label="Next replicate">&rarr;</button>
+      </span>
+    </label>
+    <label class="check"><input type="checkbox" id="onlyKilled"> Only replicates with a terminated or excluded run</label>
+    <span class="hint">Keys: &larr; &rarr; replicate &middot; link to a run: <code id="link"></code></span>
+  </div>
+
+  <div class="card" id="campCard"></div>
+
+  <div class="card">
+    <div class="chart-head">
+      <div class="chart-title" id="chartTitle"></div>
+      <div class="key"><span style="--c:var(--base)">V8 on jemalloc</span><span style="--c:var(--samm)">SAMM</span></div>
+    </div>
+    <div class="chart-box" id="chartBox">
+      <svg id="chart" viewBox="0 0 1000 380" role="img" aria-label="Container memory over time for both allocators"></svg>
+      <div class="tip" id="tip"></div>
+    </div>
+    <div class="foot">Host-side poller, one reading of the container's memory every 5 s. Time starts when the poller started, so the first minutes include the load generator's start-up, when no requests were sent. A kill can fall between two readings: the last reading is not necessarily the memory at the moment of the kill.</div>
+  </div>
+
+  <div class="grid2">
+    <div class="card"><h2>This replicate's results</h2><div class="tbl-scroll" id="results"></div>
+      <div class="foot">Peak memory, P99 processing time and throughput are the three tested metrics. A terminated or timing-suspect run is left out of the tests, and its values cover only the time it ran.</div></div>
+    <div class="card"><h2>SAMM's allocator at the end of the run</h2><div id="alloc"></div></div>
+  </div>
+</div>
+
+<script>
+const DATA = /*__DATA__*/null;
+const $ = (id) => document.getElementById(id);
+const fmt = (v, d = 0) => (v === null || v === undefined || Number.isNaN(v)) ? '—' : Number(v).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+const fmtP = (p) => p < 0.001 ? '< .001' : p.toFixed(3).replace(/^0/, '');
+const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
+const METRIC = { peak_rss_mb: 'Peak memory', processing_p99_ms: 'P99 processing time', throughput_rps: 'Throughput' };
+const LOWER_BETTER = { peak_rss_mb: true, processing_p99_ms: true, throughput_rps: false };
+
+let camp = null, reps = [], idx = 0;
+
+function outcome(e) {
+  if (!e) return '<span class="muted">not run</span>';
+  if (e.killed) return `<span class="bad">${e.oom ? 'OOM-killed' : 'terminated'}${e.died_after_s ? ' after ' + mmss(e.died_after_s) : ''}</span>`;
+  if (e.suspect) return '<span class="warnc">completed, timing-suspect</span>';
+  return '<span class="ok">completed</span>';
+}
+
+function buildCampSelect() {
+  const sel = $('camp'); const groups = {};
+  DATA.forEach((c, i) => {
+    if (!groups[c.group]) { groups[c.group] = document.createElement('optgroup'); groups[c.group].label = c.group; sel.appendChild(groups[c.group]); }
+    const o = document.createElement('option'); o.value = i; o.textContent = c.label; groups[c.group].appendChild(o);
+  });
+}
+
+function repList() {
+  const all = Object.keys(camp.runs);
+  if (!$('onlyKilled').checked) return all;
+  return all.filter((r) => Object.values(camp.runs[r]).some((e) => e && !e.included));
+}
+
+function selectCamp(i, rep) {
+  camp = DATA[i]; $('camp').value = i;
+  reps = repList();
+  if (!reps.length) { $('onlyKilled').checked = false; reps = repList(); }
+  idx = Math.max(0, rep ? reps.indexOf(rep) : 0);
+  const rs = $('rep'); rs.innerHTML = '';
+  reps.forEach((r) => { const o = document.createElement('option'); o.value = r; o.textContent = r; rs.appendChild(o); });
+  renderCamp(); renderRep();
+}
+
+function renderCamp() {
+  const s = camp.stats || {}; const sv = s.survival;
+  let html = `<div class="camp-head"><div><div class="camp-title">${camp.label}</div><div class="camp-note">${camp.note}</div></div><div class="surv">`;
+  const count = (cond) => {
+    const runs = Object.values(camp.runs).map((p) => p[cond]).filter(Boolean);
+    return [runs.filter((e) => !e.killed).length, runs.length];
+  };
+  [['jemalloc', 'V8 on jemalloc', '--base'], ['samm', 'SAMM', '--samm']].forEach(([c, name, col]) => {
+    const [done, n] = sv && sv[c] ? [sv[c].completed, sv[c].attempted] : count(c);
+    html += `<span class="pill" style="box-shadow: inset 3px 0 0 var(${col})">${name}: <b>${done} of ${n}</b> completed</span>`;
+  });
+  html += '</div></div>';
+  if (s.tests) {
+    html += '<div class="tbl-scroll tests"><table><thead><tr><th>Tested metric (completed runs)</th><th>n</th><th>SAMM vs baseline</th><th>Test</th><th>p</th><th>Effect size</th><th>Decision at &alpha; = 0.0167</th></tr></thead><tbody>';
+    s.tests.forEach((t) => {
+      const good = LOWER_BETTER[t.metric] ? t.rel < 0 : t.rel > 0;
+      html += `<tr><td>${METRIC[t.metric] || t.metric}</td><td>${t.n[0]} / ${t.n[1]}</td><td class="${good ? 'good-chg' : 'cost-chg'}">${t.rel > 0 ? '+' : ''}${fmt(t.rel, 1)}%</td><td>${t.test}</td><td>${fmtP(t.p)}</td><td>${t.es_name.replace('rank-biserial r', 'r').replace("Cohen's d", 'd')} = ${t.es > 0 ? '+' : ''}${fmt(t.es, 2)}</td><td>${t.reject ? 'Reject H₀' : 'Not detected'}</td></tr>`;
+    });
+    html += '</tbody></table></div>';
+  } else {
+    html += '<div class="foot">No hypothesis tests for this campaign (a control, reported descriptively).</div>';
+  }
+  html += '<div class="chips" id="chips" role="list" aria-label="Replicates"></div>';
+  html += '<div class="legend-row"><span><span class="sw" style="background:var(--kill)"></span>a run was OOM-killed</span><span><span class="sw" style="background:var(--warn)"></span>a run was timing-suspect (excluded)</span></div>';
+  $('campCard').innerHTML = html;
+  const chips = $('chips');
+  Object.keys(camp.runs).forEach((r) => {
+    const pair = Object.values(camp.runs[r]).filter(Boolean);
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'chip'; b.textContent = r.replace(/^r0?/, ''); b.dataset.rep = r;
+    b.setAttribute('aria-label', `Replicate ${r}`);
+    if (pair.some((e) => e.killed)) b.classList.add('killed'); else if (pair.some((e) => e.suspect)) b.classList.add('suspect');
+    if (!reps.includes(r)) b.classList.add('dim');
+    b.onclick = () => { if (!reps.includes(r)) { $('onlyKilled').checked = false; reps = repList(); selectCamp(DATA.indexOf(camp), r); } else { idx = reps.indexOf(r); renderRep(); } };
+    chips.appendChild(b);
+  });
+}
+
+function renderRep() {
+  const rep = reps[idx]; const pair = camp.runs[rep];
+  $('rep').value = rep;
+  document.querySelectorAll('.chip').forEach((c) => c.classList.toggle('sel', c.dataset.rep === rep));
+  const seed = (pair.samm || pair.jemalloc || {}).seed;
+  $('chartTitle').textContent = `Replicate ${rep} · seed ${seed} · container memory over time`;
+  const hash = `#${camp.id}/${rep}`; history.replaceState(null, '', hash); $('link').textContent = hash;
+  drawChart(pair); renderResults(pair); renderAlloc(pair.samm);
+}
+
+function niceStep(max) { const raw = max / 5; const p = 10 ** Math.floor(Math.log10(raw)); return [1, 2, 2.5, 5, 10].map((m) => m * p).find((s) => s >= raw); }
+
+function drawChart(pair) {
+  const svg = $('chart'); const W = 1000, H = 380, L = 62, Rm = 18, T = 14, B = 40;
+  const runs = [['jemalloc', 'var(--base)', 'V8 on jemalloc'], ['samm', 'var(--samm)', 'SAMM']].filter(([c]) => pair[c] && pair[c].poll.length);
+  const limit = (pair.samm || pair.jemalloc).limit || 1024;
+  const tmax = Math.max(60, ...runs.map(([c]) => pair[c].poll[pair[c].poll.length - 1][0]));
+  const ymax = limit * 1.08;
+  const x = (t) => L + (t / tmax) * (W - L - Rm); const y = (v) => T + (1 - v / ymax) * (H - T - B);
+  let s = '<g class="grid">';
+  const ys = niceStep(ymax); for (let v = 0; v <= ymax; v += ys) s += `<line x1="${L}" x2="${W - Rm}" y1="${y(v)}" y2="${y(v)}"/>`;
+  s += '</g><g class="axis">';
+  for (let v = 0; v <= ymax; v += ys) s += `<text x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${fmt(v)}</text>`;
+  const xs = tmax > 1200 ? 300 : 120; for (let t = 0; t <= tmax; t += xs) s += `<text x="${x(t)}" y="${H - B + 18}" text-anchor="middle">${t / 60}</text>`;
+  s += `<text x="${(L + W - Rm) / 2}" y="${H - 4}" text-anchor="middle">minutes since the poller started</text>`;
+  s += `<text transform="translate(14 ${(T + H - B) / 2}) rotate(-90)" text-anchor="middle">MiB</text></g>`;
+  s += `<line x1="${L}" x2="${W - Rm}" y1="${y(limit)}" y2="${y(limit)}" stroke="var(--kill)" stroke-dasharray="6 5" stroke-width="1.5"/>`;
+  s += `<text x="${L + 6}" y="${y(limit) - 6}" fill="var(--kill)" font-size="12">container limit ${fmt(limit)} MiB</text>`;
+  runs.forEach(([c, col]) => {
+    const pts = pair[c].poll.map(([t, v]) => `${x(t).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+    s += `<polyline points="${pts}" fill="none" stroke="${col}" stroke-width="2" stroke-linejoin="round"/>`;
+  });
+  runs.forEach(([c, col, name]) => {
+    const e = pair[c]; if (!e.killed) return;
+    const [t, v] = e.poll[e.poll.length - 1]; const cx = x(t), cy = y(v);
+    s += `<g stroke="var(--kill)" stroke-width="3" stroke-linecap="round"><line x1="${cx - 7}" y1="${cy - 7}" x2="${cx + 7}" y2="${cy + 7}"/><line x1="${cx - 7}" y1="${cy + 7}" x2="${cx + 7}" y2="${cy - 7}"/></g>`;
+    const ly = y(limit * 0.35);
+    s += `<line x1="${cx}" y1="${cy + 10}" x2="${cx}" y2="${ly - 14}" stroke="var(--kill)" stroke-width="1" stroke-dasharray="2 3"/>`;
+    s += `<text x="${cx}" y="${ly}" fill="var(--kill)" font-size="12.5" font-weight="650" text-anchor="${cx > W * 0.6 ? 'end' : 'start'}">${name} OOM-killed</text>`;
+    s += `<text x="${cx}" y="${ly + 16}" fill="var(--kill)" font-size="12" text-anchor="${cx > W * 0.6 ? 'end' : 'start'}">last reading ${fmt(v)} MiB, 5 s or less before the kill</text>`;
+  });
+  s += `<line id="cross" y1="${T}" y2="${H - B}" stroke="var(--ink2)" stroke-width="1" visibility="hidden"/>`;
+  s += `<rect id="hit" x="${L}" y="${T}" width="${W - L - Rm}" height="${H - T - B}" fill="transparent"/>`;
+  svg.innerHTML = s;
+  const hit = $('hit'), cross = $('cross'), tip = $('tip'), box = $('chartBox');
+  const near = (poll, t) => { let best = null; for (const p of poll) { if (best === null || Math.abs(p[0] - t) < Math.abs(best[0] - t)) best = p; } return best && Math.abs(best[0] - t) <= 5 ? best : null; };
+  hit.onmousemove = (ev) => {
+    const r = svg.getBoundingClientRect(); const px = (ev.clientX - r.left) * (W / r.width);
+    const t = Math.max(0, Math.min(tmax, ((px - L) / (W - L - Rm)) * tmax));
+    cross.setAttribute('x1', x(t)); cross.setAttribute('x2', x(t)); cross.setAttribute('visibility', 'visible');
+    let h = `<div class="muted">${mmss(t)}</div>`;
+    runs.forEach(([c, col, name]) => { const p = near(pair[c].poll, t); h += `<div class="row"><span class="dot" style="background:${col}"></span>${name}: <b>${p ? fmt(p[1], 1) + ' MiB' : (t > pair[c].poll[pair[c].poll.length - 1][0] ? 'ended' : '—')}</b></div>`; });
+    tip.innerHTML = h; tip.style.display = 'block';
+    const bx = box.getBoundingClientRect(); let left = ev.clientX - bx.left + 14; if (left + tip.offsetWidth > bx.width) left = ev.clientX - bx.left - tip.offsetWidth - 14;
+    tip.style.left = left + 'px'; tip.style.top = Math.max(0, ev.clientY - bx.top - 30) + 'px';
+  };
+  hit.onmouseleave = () => { tip.style.display = 'none'; cross.setAttribute('visibility', 'hidden'); };
+}
+
+function renderResults(pair) {
+  const j = pair.jemalloc, s = pair.samm; const both = j && s && j.included && s.included;
+  const chg = (key, lower) => {
+    if (!both || j[key] == null || s[key] == null || !j[key]) return '';
+    const v = 100 * (s[key] / j[key] - 1); const good = lower ? v < 0 : v > 0;
+    return `<span class="${good ? 'good-chg' : 'cost-chg'}">${v > 0 ? '+' : ''}${fmt(v, 1)}%</span>`;
+  };
+  const rows = [
+    ['Outcome', outcome(j), outcome(s), ''],
+    ['In the tests', j ? (j.included ? 'yes' : 'no') : '—', s ? (s.included ? 'yes' : 'no') : '—', ''],
+    ['Peak memory, MiB<span class="tag">tested</span>', fmt(j && j.peak, 1), fmt(s && s.peak, 1), chg('peak', true)],
+    ['P99 processing time, ms<span class="tag">tested</span>', fmt(j && j.p99, 1), fmt(s && s.p99, 1), chg('p99', true)],
+    ['Throughput, req/s<span class="tag">tested</span>', fmt(j && j.thr, 1), fmt(s && s.thr, 1), chg('thr', false)],
+    ['P95 processing time, ms', fmt(j && j.p95, 1), fmt(s && s.p95, 1), chg('p95', true)],
+    ['End-to-end P99, ms', fmt(j && j.e2e_p99, 0), fmt(s && s.e2e_p99, 0), ''],
+    ['CPU per request, ms', fmt(j && j.cpu_per_req, 3), fmt(s && s.cpu_per_req, 3), chg('cpu_per_req', true)],
+    ['Page faults per request', fmt(j && j.faults_per_req, 1), fmt(s && s.faults_per_req, 1), ''],
+    ['Requests', fmt(j && j.requests), fmt(s && s.requests), ''],
+    ['Dropped by the load generator', fmt(j && j.dropped), fmt(s && s.dropped), ''],
+    ['Failed requests', j ? fmt(j.failed_pct, 2) + '%' : '—', s ? fmt(s.failed_pct, 2) + '%' : '—', ''],
+    ['Highest memory reading (poller), MiB', fmt(j && j.poll_peak, 1), fmt(s && s.poll_peak, 1), ''],
+    ['Position in the pair', j ? (j.order === 1 ? 'ran first' : 'ran second') : '—', s ? (s.order === 1 ? 'ran first' : 'ran second') : '—', ''],
+    ['Started (UTC)', j ? (j.started || '').replace('T', ' ').replace('Z', '') : '—', s ? (s.started || '').replace('T', ' ').replace('Z', '') : '—', ''],
+  ];
+  let h = `<table><thead><tr><th></th><th style="color:var(--base)">V8 on jemalloc</th><th style="color:var(--samm)">SAMM</th><th>SAMM vs baseline</th></tr></thead><tbody>`;
+  rows.forEach((r) => { h += `<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td><td>${r[3]}</td></tr>`; });
+  h += '</tbody></table>';
+  if (!both) h += '<div class="foot">No change column: at least one run of this pair is not in the tests.</div>';
+  $('results').innerHTML = h;
+}
+
+function renderAlloc(s) {
+  if (!s || !s.alloc) { $('alloc').innerHTML = '<div class="muted">No allocator counters recorded for this run.</div>'; return; }
+  const a = s.alloc;
+  const rows = [
+    ['Allocations handled', fmt(a.allocs)],
+    ['Served by the provisioned capacity (Layer 3)', fmt(a.served_pct, 2) + '%'],
+    ['Fell back outside the pool', `${fmt(a.fallbacks)} (${fmt(100 - a.served_pct, 2)}%)`],
+    ['Budget refusals', fmt(a.budget_refusals)],
+    ['Detach failures (must be 0)', a.detach_failures === 0 ? '0' : `<span class="bad">${fmt(a.detach_failures)}</span>`],
+    ['Pool committed, MiB', fmt(a.committed_mib, 1)],
+    ['Pool ceiling, MiB', fmt(a.ceiling_mib, 1)],
+  ];
+  let h = '<table><tbody>';
+  rows.forEach((r) => { h += `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`; });
+  h += '</tbody></table>';
+  if (s.killed) h += '<div class="foot">This run was terminated: the counters were read from the files the harness saved, which may predate the kill.</div>';
+  h += '<div class="foot">Allocations handled = reclaimed at scope end + unmanaged + capacity fallbacks, the same formula as the dashboard.</div>';
+  $('alloc').innerHTML = h;
+}
+
+function fromHash() {
+  const m = location.hash.slice(1).split('/');
+  const i = DATA.findIndex((c) => c.id === m[0]);
+  selectCamp(i >= 0 ? i : 0, m[1]);
+}
+
+buildCampSelect();
+$('camp').onchange = (e) => selectCamp(+e.target.value);
+$('rep').onchange = (e) => { idx = reps.indexOf(e.target.value); renderRep(); };
+$('prev').onclick = () => { idx = (idx - 1 + reps.length) % reps.length; renderRep(); };
+$('next').onclick = () => { idx = (idx + 1) % reps.length; renderRep(); };
+$('onlyKilled').onchange = () => { const cur = reps[idx]; selectCamp(DATA.indexOf(camp), cur); };
+document.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT') return;
+  if (e.key === 'ArrowLeft') $('prev').click(); else if (e.key === 'ArrowRight') $('next').click();
+});
+$('theme').onclick = () => {
+  const root = document.documentElement; const dark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+  root.dataset.theme = dark ? 'light' : 'dark';
+  try { localStorage.setItem('rb-theme', root.dataset.theme); } catch (_) {}
+};
+try { const t = localStorage.getItem('rb-theme'); if (t) document.documentElement.dataset.theme = t; } catch (_) {}
+fromHash();
+</script>
+</body>
+</html>

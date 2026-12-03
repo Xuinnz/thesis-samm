@@ -491,9 +491,16 @@ function summaryFrom(exportPath) {
   };
 }
 
-async function startRun({ k = RUN_DEFAULTS.k, seed = RUN_DEFAULTS.seed, minutes = RUN_DEFAULTS.minutes } = {}) {
+async function startRun({ k = RUN_DEFAULTS.k, seed = RUN_DEFAULTS.seed, minutes = RUN_DEFAULTS.minutes, max_rps = null } = {}) {
   if (k6Proc) return { ok: false, error: 'a load test is already running' };
   if (!LOAD[k]) return { ok: false, error: `k must be one of ${Object.keys(LOAD).join(', ')}` };
+  // Optional custom peak: the trace's shape and k's hold times stay, only the
+  // peak arrival rate changes (as in the study's 1,500 and 2,000 req/s runs).
+  const custom = max_rps !== null && max_rps !== undefined && String(max_rps).trim() !== '';
+  const peak = custom ? Number(max_rps) : LOAD[k].MAX_RPS;
+  if (custom && !(Number.isInteger(peak) && peak >= 50 && peak <= 5000)) {
+    return { ok: false, error: 'peak rate must be a whole number of req/s between 50 and 5000' };
+  }
   if (!findCgroup(CONTAINER)) return { ok: false, error: `container ${CONTAINER} is not running; POST /mode first` };
 
   // Reset the kernel's high-water mark so the peak reported at the end belongs
@@ -504,11 +511,11 @@ async function startRun({ k = RUN_DEFAULTS.k, seed = RUN_DEFAULTS.seed, minutes 
   const warm = MODE === 'samm' && WARMUP;
   // A warmed run is a different condition, so it must never be mistaken for a
   // cold one in the history or as a reference line.
-  const id = `${MODE}-k${k}-s${seed}${warm ? '-warm' : ''}`;
+  const id = `${MODE}-k${k}-s${seed}${custom ? `-r${peak}` : ''}${warm ? '-warm' : ''}`;
   const exportPath = path.join(RECORD_DIR, `${LABEL}-${id}-summary.json`);
   fs.mkdirSync(RECORD_DIR, { recursive: true });
   const file = startRecording(id);
-  activeRun = { id, mode: MODE, k, seed, minutes, file, warmup: warm, startedAt: Date.now() };
+  activeRun = { id, mode: MODE, k, seed, minutes, max_rps: peak, custom_peak: custom, file, warmup: warm, startedAt: Date.now() };
   runStats = { cpuSum: 0, utilSum: 0, n: 0, limit: null };
 
   const tm = path.join(REPO, 'datasets/azure-trace-2019/processed/traffic-models');
@@ -519,9 +526,10 @@ async function startRun({ k = RUN_DEFAULTS.k, seed = RUN_DEFAULTS.seed, minutes 
     TRAFFIC_SERIES_PATH: path.join(tm, 'traffic_state_series.csv'),
     JITTER_PARAMS_PATH: path.join(tm, 'jitter_parameters.json'),
     PAYLOAD_CSV_PATH: path.join(REPO, 'datasets/azure-trace-2019/processed/memory-models/memory_payload_allocations.csv'),
-    MIN_RPS: '5', MAX_RPS: String(L.MAX_RPS),
+    MIN_RPS: '5', MAX_RPS: String(peak),
     SIMULATION_MINUTES: String(minutes),
-    PRE_ALLOCATED_VUS: '400', MAX_VUS: '1400',
+    // Above the study's peaks, give k6 room for the extra requests in flight.
+    PRE_ALLOCATED_VUS: '400', MAX_VUS: String(Math.max(1400, Math.ceil(peak * 1.4))),
     SCHEDULE_SEED: String(seed),
     HOLD_SCALE: String(L.HOLD_SCALE), PROCESS_HOLD_MS: String(L.PROCESS_HOLD_MS),
     // k6's built-in dashboard aggregates per window; the collector reads each
@@ -637,6 +645,7 @@ function listRecordings() {
         name, bytes: st.size, mtime: st.mtimeMs,
         label: m ? m[1] : null, mode: m ? m[2] : null,
         k: m ? m[3] : null, seed: m ? Number(m[4]) : null,
+        max_rps: (name.match(/-s\d+-r(\d+)-/) || [])[1] ? Number(name.match(/-s\d+-r(\d+)-/)[1]) : null,
         warmup: /-warm-/.test(name),
       };
     })
@@ -684,7 +693,7 @@ function history() {
       source: 'recording',
       mode: rec.mode, recording: rec.name, file: rec.name,
       finished_at: new Date(rec.mtime).toISOString(),
-      run: { k: rec.k, seed: rec.seed, minutes: null, warmup: rec.warmup },
+      run: { k: rec.k, seed: rec.seed, minutes: null, warmup: rec.warmup, max_rps: rec.max_rps, custom_peak: rec.max_rps !== null },
       requests: null, throughput_rps: null, dropped: null, dropped_pct: null, failed_pct: null,
       e2e_p95: null, e2e_p99: null, alloc_p95: null, alloc_p99: null,
       peak_rss_mb: peak, oom_kills: null,
@@ -718,7 +727,8 @@ async function control(req, res) {
   if (req.method === 'GET' && req.url === '/status') {
     send(res, 200, { label: LABEL, mode: MODE, container_up: Boolean(findCgroup(CONTAINER)),
       running: Boolean(k6Proc), run: activeRun, switching, replaying, warmup: WARMUP,
-      defaults: RUN_DEFAULTS, loads: Object.keys(LOAD), replay: Boolean(REPLAY),
+      defaults: RUN_DEFAULTS, loads: Object.keys(LOAD),
+      peaks: Object.fromEntries(Object.entries(LOAD).map(([kk, v]) => [kk, v.MAX_RPS])), replay: Boolean(REPLAY),
       replay_state: replayState, replay_starts_at: replayStartsAt, speed: REPLAY ? SPEED : null });
     return true;
   }
@@ -831,7 +841,7 @@ const server = http.createServer(async (req, res) => {
 server.listen(PORT, () => {
   console.log(`[collector] ${LABEL} on :${PORT}  (SSE at /events)`);
   console.log(`[collector] container=${CONTAINER} mode=${MODE} k6=${K6_API} server=${SERVER}`);
-  console.log(`[collector] POST /mode {mode}   POST /run {k,seed,minutes}   POST /stop   GET /status`);
+  console.log(`[collector] POST /mode {mode}   POST /run {k,seed,minutes,max_rps?}   POST /stop   GET /status`);
   console.log(`[collector] dashboard: http://localhost:${PORT}/   warmup=${WARMUP}   rolling window=${WINDOW_S}s`);
   if (REPLAY) {
     if (WAIT_FOR_START) {
